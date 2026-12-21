@@ -41,7 +41,7 @@ product-updates/
 │   └── mock-features.json        ← 12 features de ejemplo
 ├── prisma/
 │   └── schema.prisma             ← Modelo Feature (SQLite local)
-└── proxy.ts                      ← Auth stub (Next.js 16)
+└── proxy.ts                      ← Candado del sitio con SITE_PASSWORD (Next.js 16)
 ```
 
 **Para reemplazar el mock por las APIs reales** solo necesitás tocar 2 archivos:
@@ -62,7 +62,8 @@ Copiá `.env.example` como `.env.local` (producción) o editá `.env` (local):
 | `GITHUB_TOKEN` | PAT con permisos `read:project`, `read:org` |
 | `GITHUB_PROJECT_ID_ROADMAP` | ID del Project v2 del repo Roadmap |
 | `GITHUB_PROJECT_ID_RAP` | ID del Project v2 del repo RAP |
-| `BYPASS_AUTH` | `true` para saltar auth en desarrollo |
+| `SITE_PASSWORD` | Clave compartida para entrar al sitio. **Obligatoria en producción**: sin ella el sitio responde 503 |
+| `BYPASS_AUTH` | `true` para saltar el candado en desarrollo. Se ignora en producción |
 
 ### Cómo obtener los IDs de GitHub Projects v2
 
