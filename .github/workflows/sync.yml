@@ -50,6 +50,9 @@ jobs:
           resp=$(curl -s -w "\n%{http_code}" -X POST "$URL" \
             -H "Authorization: Bearer ${{ secrets.SYNC_SECRET_TOKEN }}" \
             -H "Content-Type: application/json")
-          echo "Resultado del sync: $resp"
           code=$(echo "$resp" | tail -1)
+          body=$(echo "$resp" | sed '$d')
+          # El repo es público y estos logs los puede leer cualquiera con cuenta de
+          # GitHub: se imprimen solo contadores, nunca títulos ni textos de issues.
+          echo "Resultado del sync (HTTP $code): $(echo "$body" | jq -c 'del(.errors) + {errors: (.errors | length)}' 2>/dev/null || echo 'sin detalle')"
           if [ "$code" != "200" ]; then echo "Sync falló (HTTP $code)"; exit 1; fi
