@@ -7,15 +7,53 @@ import { NextResponse } from 'next/server'
  * roadmap#3065: el token solo viaja a la URL de entrada, que tiene que ser un
  * adjunto de issue (`https://github.com/user-attachments/...`, lo único que genera
  * `lib/utils.ts`). Nada de `*.githubusercontent.com` arbitrario: con el token
- * puesto, ese host sirve cualquier archivo de un repo privado.
+ * puesto, ese host sirve cualquier archivo de un repo privado. Las redirecciones se
+ * siguen a mano y el token no sale de github.com.
  */
 
 /** Solo formatos raster. SVG queda afuera: puede traer scripts y no hay CSP que lo frene. */
 const TIPOS_PERMITIDOS = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-/** Hosts a los que puede redirigir GitHub al servir un adjunto (URL firmada). */
-function esHostDeGithub(host: string): boolean {
-  return host === 'github.com' || host.endsWith('.githubusercontent.com')
+/**
+ * Destinos a los que GitHub redirige un adjunto: sus dominios y el bucket de S3 donde
+ * guarda los adjuntos (`github-production-user-asset-<hash>.s3.amazonaws.com`).
+ * Esas URLs ya vienen firmadas, así que no llevan el token.
+ */
+function esDestinoDeGithub(host: string): boolean {
+  return (
+    host === 'github.com' ||
+    host.endsWith('.githubusercontent.com') ||
+    /^github-production-[a-z0-9-]+\.s3\.amazonaws\.com$/.test(host)
+  )
+}
+
+const MAX_REDIRECCIONES = 3
+
+/**
+ * Sigue las redirecciones a mano: el token viaja solo a github.com y cada salto se
+ * valida contra la lista de destinos de GitHub. Devuelve null si algo no cierra.
+ */
+async function traerAdjunto(inicial: URL, token: string | undefined): Promise<Response | null> {
+  let actual = inicial
+  for (let i = 0; i <= MAX_REDIRECCIONES; i++) {
+    const headers: Record<string, string> = {}
+    if (token && actual.hostname === 'github.com') headers.Authorization = `Bearer ${token}`
+
+    const res = await fetch(actual, { headers, redirect: 'manual' })
+    if (res.status < 300 || res.status >= 400) return res
+
+    const location = res.headers.get('location')
+    if (!location) return null
+    let siguiente: URL
+    try {
+      siguiente = new URL(location, actual)
+    } catch {
+      return null
+    }
+    if (siguiente.protocol !== 'https:' || !esDestinoDeGithub(siguiente.hostname)) return null
+    actual = siguiente
+  }
+  return null
 }
 
 export async function GET(request: Request) {
@@ -40,18 +78,12 @@ export async function GET(request: Request) {
     return new NextResponse('Host no permitido', { status: 400 })
   }
 
-  const token = process.env.GITHUB_TOKEN
-  const res = await fetch(target, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
-
+  const res = await traerAdjunto(target, process.env.GITHUB_TOKEN)
+  if (!res) {
+    return new NextResponse('Origen no permitido', { status: 502 })
+  }
   if (!res.ok) {
     return new NextResponse('No se pudo obtener la imagen', { status: 404 })
-  }
-
-  // Tras seguir redirecciones, el contenido tiene que seguir viniendo de GitHub.
-  if (!esHostDeGithub(new URL(res.url).hostname)) {
-    return new NextResponse('Origen no permitido', { status: 502 })
   }
 
   const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
